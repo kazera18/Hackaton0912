@@ -1,0 +1,57 @@
+name: Docker bench (как у жюри)
+
+# Собирает образ решения ровно так, как жюри: последний коммит + model.gguf из релиза,
+# запускает его в лимитах ТЗ (4 CPU, 8 ГБ, read-only файловая система)
+# и прогоняет бенч шаблона на всём data/check.csv. Отчёт — артефакт BENCH_REPORT.
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  docker-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: model.gguf из последнего релиза
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern model.gguf --dir models
+          ls -la models/
+
+      - name: Сборка образа
+        run: docker build -t ai-tutor:ci .
+
+      - name: Запуск в лимитах ТЗ
+        run: |
+          docker run -d --name tutor -p 8000:8000 \
+            --cpus=4 --memory=8g --memory-swap=8g \
+            --read-only --tmpfs /tmp:size=512m ai-tutor:ci
+          for i in $(seq 1 90); do
+            curl -sf http://localhost:8000/health && break
+            sleep 1
+          done
+          docker logs tutor 2>&1 | tail -20
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Бенч на всём check.csv
+        run: |
+          pip install -q requests
+          python -m bench.run_bench --url http://localhost:8000 --csv data/check.csv --examples 2
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BENCH_REPORT_docker
+          path: |
+            BENCH_REPORT.md
+            bench_results.json
