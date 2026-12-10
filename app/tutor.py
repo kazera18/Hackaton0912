@@ -22,6 +22,7 @@ from pathlib import Path
 from app.leak import is_same_answer, leaks_answer, leaks_answer_strict
 from app.lang import fits_language
 from app.fallback import fallback_answer
+from app.retrieval import CorrectAnswerIndex
 
 ROOT = Path(__file__).resolve().parent.parent
 SYSTEM_PROMPT = (ROOT / "prompts" / "system.txt").read_text(encoding="utf-8")
@@ -168,10 +169,15 @@ def clean_answer(ans: TutorAnswer | None, row: dict) -> TutorAnswer:
     correct, task = row["correct_answer"], row["task"]
     student_ok = is_same_answer(row["student_answer"], correct)
 
+    task_words = {w.lower() for w in re.findall(r"[A-Za-z]{6,}", task)}
+
     def ok(text: str) -> bool:
         if not text or len(text) < 3:
             return False
         if not fits_language(text, lang):
+            return False
+        # английские слова, которых нет в условии (например, «weighed»), — смесь языков
+        if any(w.lower() not in task_words for w in re.findall(r"\b[a-z]{6,}\b", text)):
             return False
         return student_ok or not leaks_answer_strict(text, correct, task)
 
@@ -322,6 +328,7 @@ class Tutor:
         self.backend = BACKENDS[name]()
         k = int(os.getenv("FEWSHOT_K", "2")) if fewshot_k is None else fewshot_k
         self.fewshot = load_fewshot(k=k)
+        self.correct_index = CorrectAnswerIndex() if os.getenv("CORRECT_RAG", "1") == "1" else None
 
     def answer(self, row: dict) -> tuple[TutorAnswer | None, str]:
         """Возвращает (готовый ответ, сырой текст модели).
@@ -330,6 +337,15 @@ class Tutor:
         полей — одна повторная попытка (если есть время), затем безопасные шаблоны.
         """
         t0 = time.monotonic()
+        # верный ответ ученика + известная тема → эталонное объяснение этой темы (RAG по train.csv)
+        if self.correct_index and is_same_answer(row["student_answer"], row["correct_answer"]):
+            ref, sim = self.correct_index.find(row)
+            if ref is not None:
+                ans = clean_answer(TutorAnswer(ref["ref_diagnosis"],
+                                               [h.strip() for h in ref["ref_hints"].split("|") if h.strip()],
+                                               ref["ref_check"]), row)
+                if ans.complete():
+                    return ans, f"RAG(sim={sim:.2f}, id={ref['id']})"
         raw = self._generate(row)
         ans = clean_answer(parse_answer(raw), row)
         if not ans.complete() and time.monotonic() - t0 < RETRY_IF_FASTER_THAN:
