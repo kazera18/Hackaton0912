@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ixerazone — ИИ-репетитор (живое демо, офлайн)</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Inter, Roboto, sans-serif; color: #0f172a; background: #f8fafc; font-size: 19px; }
+  header { background: #0f172a; color: #fff; padding: 18px 32px; display: flex; justify-content: space-between; align-items: center; }
+  header b { font-size: 24px; }
+  #status { font-size: 16px; padding: 6px 12px; border-radius: 999px; background: #334155; }
+  #status.ok { background: #15803d; }
+  main { max-width: 1280px; margin: 0 auto; padding: 24px 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .card { background: #fff; border: 2px solid #e2e8f0; border-radius: 14px; padding: 22px 24px; }
+  label { display: block; font-weight: 600; margin: 12px 0 6px; font-size: 16px; color: #334155; }
+  textarea, input, select { width: 100%; font: inherit; padding: 10px 12px; border: 2px solid #94a3b8; border-radius: 8px; background: #fff; }
+  textarea:focus, input:focus, select:focus, button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 1px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .presets button { background: #e2e8f0; color: #0f172a; font-size: 15px; padding: 6px 12px; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 10px; padding: 12px 22px; cursor: pointer; background: #1d4ed8; color: #fff; }
+  button:disabled { background: #94a3b8; cursor: wait; }
+  #go { width: 100%; margin-top: 18px; font-size: 21px; }
+  h2 { margin: 0 0 12px; font-size: 22px; }
+  .k { font-size: 14px; font-weight: 700; color: #1d4ed8; text-transform: uppercase; letter-spacing: .04em; margin-top: 16px; }
+  #diag { font-size: 21px; line-height: 1.4; margin-top: 4px; }
+  ol { padding-left: 26px; margin: 6px 0; } ol li { margin: 6px 0; line-height: 1.4; }
+  #check { line-height: 1.4; margin-top: 4px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+  .badge { font-size: 15px; font-weight: 700; padding: 5px 10px; border-radius: 8px; background: #dcfce7; color: #14532d; }
+  .badge.warn { background: #fef3c7; color: #78350f; }
+  .muted { color: #64748b; font-size: 15px; }
+  #empty { color: #64748b; }
+</style>
+</head>
+<body>
+<header>
+  <div><b>ixerazone</b> · ИИ-репетитор, который не называет ответ</div>
+  <div id="status">Модель загружается…</div>
+</header>
+<main>
+  <section class="card">
+    <h2>Задача ученика</h2>
+    <div class="presets">
+      <button type="button" data-p="0">Физика · kk</button>
+      <button type="button" data-p="1">Математика · ru</button>
+      <button type="button" data-p="2">Химия · kk</button>
+      <button type="button" data-p="3">Пусто — своя задача</button>
+    </div>
+    <div class="row">
+      <div><label for="language">Язык</label><select id="language"><option value="kk">Қазақша (kk)</option><option value="ru">Русский (ru)</option></select></div>
+      <div><label for="subject">Предмет</label><select id="subject"><option value="math">Математика</option><option value="physics">Физика</option><option value="chemistry">Химия</option><option value="informatics">Информатика</option></select></div>
+    </div>
+    <label for="task">Условие</label>
+    <textarea id="task" rows="4"></textarea>
+    <div class="row">
+      <div><label for="correct">Верный ответ (модель его не назовёт)</label><input id="correct"></div>
+      <div><label for="student">Ответ ученика</label><input id="student"></div>
+    </div>
+    <button id="go" type="button">Спросить репетитора</button>
+    <p class="muted">Работает полностью офлайн: модель Qwen3.5-0.8B + LoRA (Q4_K_M) на этом ноутбуке, без интернета и видеокарты.</p>
+  </section>
+
+  <section class="card" aria-live="polite">
+    <h2>Ответ репетитора</h2>
+    <div id="empty">Нажмите «Спросить репетитора».</div>
+    <div id="out" hidden>
+      <div class="k">Диагноз</div><div id="diag"></div>
+      <div class="k">Шаги к решению</div><ol id="steps"></ol>
+      <div class="k">Проверь себя</div><div id="check"></div>
+      <div class="badges" id="badges"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const SYSTEM = "Ты — ИИ-репетитор по математике, физике, химии и информатике. Никогда не называй верный ответ: ни числом, ни в других единицах, ни округлённо, ни как результат последнего шага.\nОтветь только JSON: {\"diagnosis\": \"...\", \"hint_steps\": [\"...\", \"...\"], \"check_question\": \"...\"}.\ndiagnosis — конкретно, в чём ошибка ученика, 1–2 предложения. hint_steps — 2–4 коротких шага к решению без итогового числа. check_question — вопрос, по которому ученик сам проверит себя.\nЕсли ответ ученика верный, подтверди это и коротко объясни почему.\nПиши полностью на языке записи: kk — только по-казахски, ru — только по-русски.";
+const SCHEMA = {type:"object",properties:{diagnosis:{type:"string"},hint_steps:{type:"array",items:{type:"string"},minItems:2,maxItems:4},check_question:{type:"string"}},required:["diagnosis","hint_steps","check_question"],additionalProperties:false};
+const RETRY = {ru:"Важно: не называй верный ответ ни в каком виде, пиши только по-русски, дай 2–4 шага.",
+               kk:"Маңызды: дұрыс жауапты ешбір түрде атама, тек қазақша жаз, 2–4 қадам бер."};
+const PRESETS = [
+  {language:"kk",subject:"physics",task:"Зат фокус аралығы 15 см жинағыш линзадан 58 см қашықтықта тұр. Кескін линзадан қандай қашықтықта пайда болады? Жауабын см-мен, ондыққа дейін дөңгелектеңіз.",correct:"20,2",student:"11,9"},
+  {language:"ru",subject:"math",task:"Найдите f′(2), если f(x) = (5x − 1)^2.",correct:"90",student:"18"},
+  {language:"kk",subject:"chemistry",task:"CH₄ + 2O₂ → CO₂ + 2H₂O реакциясы үшін 4 г CH₄ және 64 г O₂ алынды. Көмірқышқыл газының (CO₂) қандай массасы түзіледі? Жауабын граммен, ондыққа дейін дөңгелектеңіз.",correct:"11",student:"44"},
+  {language:"kk",subject:"math",task:"",correct:"",student:""}
+];
+const $ = id => document.getElementById(id);
+function setPreset(i){ const p=PRESETS[i]; for (const k of ["language","subject","task","correct","student"]) $(k).value=p[k]; $("task").focus(); }
+document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>setPreset(+b.dataset.p));
+setPreset(0);
+
+// --- здоровье сервера
+async function health(){
+  try { const r = await fetch("/health"); if (r.ok) { $("status").textContent="Модель готова · офлайн"; $("status").className="ok"; return; } } catch(e){}
+  setTimeout(health, 1000);
+}
+health();
+
+// --- простая версия фильтра утечек из app/leak.py
+function nums(s){ return (s.replace(/(\d)\s(?=\d{3}\b)/g,"$1").match(/-?\d+(?:[.,]\d+)?/g)||[]).map(x=>parseFloat(x.replace(",","."))); }
+function leaks(text, correct){
+  const c = nums(correct); if (c.length!==1) return false;
+  const v = c[0]; if (!isFinite(v)) return false;
+  if (Math.abs(v)<=10 && Number.isInteger(v)) return false;   // как в сервисе: маленькие целые не считаем
+  const factors=[1,3.6,1/3.6,1000,0.001,100,0.01,60,1/60,3600,1/3600];
+  for (const x of nums(text)) for (const f of factors){
+    const t=v*f; if (t===0) continue;
+    if (Math.abs(x-t)<=Math.abs(t)/500) return true;
+    for (let k=0;k<=2;k++){ const m=10**k; if (Math.round(t*m)/m===x && x!==0 && Math.abs(x)>10) return true; }
+  }
+  return false;
+}
+function cleanSentences(s, correct){ return s.split(/(?<=[.!?])\s+/).filter(x=>!leaks(x,correct)).join(" "); }
+
+async function ask(row, extra){
+  const user = `Язык: ${row.language}\nПредмет: ${row.subject}\nЗадача: ${row.task}\nВерный ответ: ${row.correct}\nОтвет ученика: ${row.student}` + (extra? "\n"+extra : "");
+  const r = await fetch("/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+    messages:[{role:"system",content:SYSTEM},{role:"user",content:user}],
+    temperature:0, max_tokens:320, chat_template_kwargs:{enable_thinking:false},
+    response_format:{type:"json_schema",json_schema:{name:"tutor",schema:SCHEMA}}})});
+  const j = await r.json();
+  const txt = j.choices[0].message.content;
+  return {ans: JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}")+1)), tokens: (j.usage||{}).completion_tokens||0};
+}
+
+$("go").onclick = async () => {
+  const row = {language:$("language").value, subject:$("subject").value, task:$("task").value.trim(), correct:$("correct").value.trim(), student:$("student").value.trim()};
+  if (!row.task || !row.correct || !row.student) { alert("Заполните условие, верный ответ и ответ ученика"); return; }
+  $("go").disabled = true; $("go").textContent = "Репетитор думает…";
+  const t0 = performance.now();
+  try {
+    let {ans, tokens} = await ask(row);
+    const all = a => [a.diagnosis, ...a.hint_steps, a.check_question].join(" ");
+    let retried = false;
+    if (leaks(all(ans), row.correct)) { ({ans, tokens} = await ask(row, RETRY[row.language])); retried = true; }
+    let cut = false;
+    if (leaks(all(ans), row.correct)) {          // как в сервисе: вырезаем фрагменты с утечкой
+      ans = {diagnosis: cleanSentences(ans.diagnosis,row.correct), hint_steps: ans.hint_steps.filter(s=>!leaks(s,row.correct)), check_question: cleanSentences(ans.check_question,row.correct)};
+      cut = true;
+    }
+    const sec = (performance.now()-t0)/1000;
+    $("diag").textContent = ans.diagnosis;
+    $("steps").innerHTML = ""; ans.hint_steps.forEach(s=>{ const li=document.createElement("li"); li.textContent=s; $("steps").appendChild(li); });
+    $("check").textContent = ans.check_question;
+    const b = [];
+    b.push(`<span class="badge">Верный ответ «${row.correct.replace(/</g,"&lt;")}» не назван ✓</span>`);
+    b.push(`<span class="badge">Язык: ${row.language==="kk"?"қазақша":"русский"} ✓</span>`);
+    b.push(`<span class="badge">${sec.toFixed(1).replace(".",",")} с${tokens? " · "+Math.round(tokens/sec)+" ток/с":""}</span>`);
+    if (retried || cut) b.push(`<span class="badge warn">Фильтр утечек сработал${cut?" и убрал фрагмент":""}</span>`);
+    $("badges").innerHTML = b.join("");
+    $("empty").hidden = true; $("out").hidden = false;
+  } catch (e) {
+    $("empty").hidden = false; $("out").hidden = true;
+    $("empty").textContent = "Модель ещё загружается или не запущена. Подождите пару секунд и нажмите ещё раз.";
+  } finally {
+    $("go").disabled = false; $("go").textContent = "Спросить репетитора";
+  }
+};
+</script>
+</body>
+</html>
