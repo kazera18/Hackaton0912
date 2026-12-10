@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ixerazone — ИИ-репетитор (демо)</title>
+<style>
+  body { font: 18px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; color: #111827; max-width: 980px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 30px; margin-bottom: 4px; } .sub { color: #4b5563; margin-top: 0; }
+  label { display: block; font-weight: 600; margin: 14px 0 4px; }
+  textarea, input, select { width: 100%; font: inherit; padding: 10px 12px; border: 2px solid #9ca3af; border-radius: 8px; box-sizing: border-box; }
+  .row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 12px; }
+  button { margin-top: 18px; font: inherit; font-weight: 700; padding: 12px 26px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; cursor: pointer; }
+  button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  #out { margin-top: 24px; border: 2px solid #e5e7eb; border-radius: 10px; padding: 18px 22px; display: none; }
+  #out h2 { font-size: 18px; text-transform: uppercase; color: #1d4ed8; margin: 14px 0 6px; }
+  .meta { color: #4b5563; font-size: 15px; }
+</style>
+</head>
+<body>
+<h1>ИИ-репетитор, который не называет ответ</h1>
+<p class="sub">Команда ixerazone · модель работает локально, данные никуда не отправляются</p>
+<form id="f">
+  <div class="row">
+    <div><label for="language">Язык</label><select id="language"><option value="ru">Русский</option><option value="kk">Қазақша</option></select></div>
+    <div><label for="subject">Предмет</label><select id="subject"><option value="math">Математика</option><option value="physics">Физика</option><option value="chemistry">Химия</option><option value="informatics">Информатика</option></select></div>
+    <div><label for="correct">Верный ответ</label><input id="correct" required value="−512"></div>
+    <div><label for="student">Ответ ученика</label><input id="student" required value="−256"></div>
+  </div>
+  <label for="task">Задача</label>
+  <textarea id="task" rows="3" required>Найдите f′(0), если f(x) = (2x − 4)^4.</textarea>
+  <button type="submit">Получить подсказку</button>
+</form>
+<div id="out" role="status" aria-live="polite"></div>
+<script>
+const f = document.getElementById("f"), out = document.getElementById("out");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+f.addEventListener("submit", async e => {
+  e.preventDefault();
+  out.style.display = "block"; out.textContent = "Думаю…";
+  const body = { subject: subject.value, language: language.value, task: task.value,
+                 correct_answer: correct.value, student_answer: student.value };
+  const t0 = performance.now();
+  try {
+    const r = await fetch("/tutor", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+    const a = await r.json();
+    const sec = ((performance.now() - t0) / 1000).toFixed(1);
+    out.innerHTML = `<h2>Диагноз</h2><p>${esc(a.diagnosis)}</p>
+      <h2>Шаги</h2><ol>${a.hint_steps.map(h => `<li>${esc(h)}</li>`).join("")}</ol>
+      <h2>Проверь себя</h2><p>${esc(a.check_question)}</p><p class="meta">Ответ за ${sec} с</p>`;
+  } catch (err) { out.textContent = "Ошибка: " + err; }
+});
+</script>
+</body>
+</html>
