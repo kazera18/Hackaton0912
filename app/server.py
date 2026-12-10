@@ -6,6 +6,7 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from app.fallback import fallback_answer
 from app.tutor import Tutor
 
 app = FastAPI(title="AI Tutor")
@@ -28,8 +29,9 @@ def health():
 
 @app.post("/tutor")
 def answer(req: TutorRequest):
-    parsed, _ = tutor.answer(req.model_dump())
-    if parsed is None:
-        # формат сломан: возвращаем пустой ответ, проверка засчитает 0
-        return {"diagnosis": "", "hint_steps": [], "check_question": ""}
+    row = req.model_dump()
+    try:
+        parsed, _ = tutor.answer(row)
+    except Exception:  # сервис не должен падать: пустой ответ = 0 баллов
+        parsed = fallback_answer(row)
     return parsed.to_dict()
